@@ -172,11 +172,13 @@ function render() {
   marks.forEach(m => m.remove()); marks = [];
   const badge = ['#fArea', '#fY1', '#fY2', '#fUnits', '#fP1', '#fP2'].filter(s => $(s).value).length + $$('#layersPanel [data-ov]:checked,#poiSet :checked,#fMine:checked').length;
   $('#layerCnt').hidden = !badge; $('#layerCnt').textContent = badge;
+  Zone.draw();
   if (S.side === 'dong') { marks = drawDongs(); return; }
   if (!$('#fShow').checked) return;
   const b = M.bounds(), box = $('#map'), W = box.clientWidth, H = box.clientHeight, all = $('#fAll').checked, put = [];
   dotHits = [];
-  const rank = c => (c === S.sel ? 1e9 : 0) + (S.notes.has(c.id) ? 1e6 : 0) + c.sales.length * 10 + (c.units || 0) / 100;
+  const zh = Zone.on ? Zone.sels.map(i => Zone.homes(i)) : [], inZ = c => zh.some(h => h.own.has(c) || h.joint.has(c));
+  const rank = c => (inZ(c) ? 1e8 : 0) + (c === S.sel ? 1e9 : 0) + (S.notes.has(c.id) ? 1e6 : 0) + c.sales.length * 10 + (c.units || 0) / 100;
   const view = filtered().filter(c => c.lat > b.s && c.lat < b.n && c.lng > b.w && c.lng < b.e).sort((x, y) => rank(y) - rank(x));
   let cnt = 0;
   marks.push(drawDots(view)); wantUnits($('#fUnits').value ? S.list.filter(c => c.lat > b.s && c.lat < b.n && c.lng > b.w && c.lng < b.e) : view);
@@ -203,7 +205,7 @@ function renderPins() {
 
 /* ---------- 주변 시설 (카카오 장소) ---------- */
 const POI = [
-  ['subway', '지하철역', { cat: 'SW8' }, '#2563a8'], ['elem', '초등학교', { cat: 'SC4', f: /초등학교/ }, '#d97706'], ['mid', '중학교', { cat: 'SC4', f: /중학교/ }, '#7c3aed'],
+  ['subway', '지하철역', { cat: 'SW8' }, '#2563a8'], ['mid', '중학교', { cat: 'SC4', f: /중학교/ }, '#7c3aed'],
   ['high', '고등학교', { cat: 'SC4', f: /고등학교/ }, '#be123c'], ['academy', '학원', { cat: 'AC5' }, '#0e7490'], ['mart', '대형마트', { cat: 'MT1' }, '#15803d'],
   ['dept', '백화점', { kw: '백화점', f: /백화점/ }, '#a21caf'], ['hos', '종합병원', { kw: '종합병원', f: /종합병원|대학병원/ }, '#dc2626'], ['sbux', '스타벅스', { kw: '스타벅스', f: /스타벅스/ }, '#00704a'], ['food', '음식점', { cat: 'FD6' }, '#b45309'], ['cafe', '카페', { cat: 'CE7' }, '#78350f']];
 const poiOn = new Set(), poiMarks = {}; let poiRun = 0;
@@ -225,7 +227,7 @@ async function renderPoi() {
   }
 }
 function setPoi(ids, on) { if (on && needKakao()) { syncPoi(); return; } ids.forEach(i => on ? poiOn.add(i) : poiOn.delete(i)); syncPoi(); renderPoi(); render(); }
-function syncPoi() { $$('#poiSet input').forEach(i => i.checked = poiOn.has(i.value)); $$('#rail [data-poi]').forEach(b => b.classList.toggle('on', b.dataset.poi.split(',').every(x => poiOn.has(x)))); }
+function syncPoi() { $$('#poiSet input[value]').forEach(i => i.checked = poiOn.has(i.value)); $$('#rail [data-poi]').forEach(b => b.classList.toggle('on', b.dataset.poi.split(',').every(x => poiOn.has(x)))); }
 
 /* ---------- 차트 ---------- */
 // series: [{name,color,pts:[[ym,값,건수]]}], dots: [[날짜,값]]
@@ -319,7 +321,8 @@ function tabDeal(c, el) {
   $$('[data-k]', el).forEach(b => b.onclick = () => { dealKind = b.dataset.k; S.hist = 24; renderDetail(); });
   $('[data-more]', el)?.addEventListener('click', () => { S.hist += 100; tabDeal(c, el); });
 }
-async function tabInfo(c, el) {
+async function tabInfo(c, box) {
+  box.innerHTML = '<div></div><div></div>'; const el = box.lastChild; Zone.info(c, box.firstChild);
   const tb = rows => '<table><tbody>' + rows.filter(r => r[1]).map(r => `<tr><th>${r[0]}</th><td class="l">${esc(r[1])}</td></tr>`).join('') + '</tbody></table>';
   const far = c.lat ? '<h3>7대 업무지구 직선거리</h3><table><tbody>' + HUBS.map(h => [h, dist(c.lat, c.lng, h[1], h[2])]).sort((a, b) => a[1] - b[1]).map(([h, d]) => `<tr><th>${h[0]}</th><td>${kmt(d)}</td><td><a target="_blank" rel="noopener" href="https://map.kakao.com/link/from/${encodeURIComponent(c.name.replace(/[,/]/g, ' '))},${c.lat},${c.lng}/to/${encodeURIComponent(h[0])},${h[1]},${h[2]}">길찾기</a></td></tr>`).join('') + '</tbody></table>' : '';
   if (S.demo) { el.innerHTML = tb([['세대수', c.units], ['준공', c.year]]) + far; return; }
@@ -411,7 +414,7 @@ let sideWas = null;
 function renderSide() {
   if (sideWas !== S.side) { const was = sideWas; sideWas = S.side; clearSide(); if (was === 'dong' || S.side === 'dong') render(); }
   if (S.side === 'mine' && mineTab !== 'course') clearSide();
-  const el = $('#side'); el.hidden = !S.side; $('#floats').style.right = S.side && innerWidth > 700 ? '410px' : '';
+  const el = $('#side'); el.hidden = !S.side; el.classList.toggle('zone', S.side === 'zone'); $('#floats').style.right = S.side && innerWidth > 700 ? '410px' : '';
   $$('#rail [data-side]').forEach(b => b.classList.toggle('on', b.dataset.side === S.side));
   if (!S.side) return;
   const head = t => `<div class="hd"><h2>${t}</h2><button class="x" data-x aria-label="닫기">✕</button></div>`;
@@ -538,9 +541,9 @@ function keyModal() {
 }
 
 /* ---------- 시작 ---------- */
-const I = { ruler: 'M3 8h18v8H3zM7 8v3M11 8v4M15 8v3M19 8v4', radius: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 12l6-4', km: 'M4 20 10 4M20 20 14 4M12 5v3M12 11v3M12 17v3', zone: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14', eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6', list: 'M5 3h14v18l-3-2-4 2-4-2-3 2zM8 8h8M8 12h8', top: 'M4 20V11h4v9M10 20V4h4v16M16 20v-6h4v6', cmp: 'M3 17l5-6 4 3 8-9M3 21h18', train: 'M6 3h12v13H6zM6 10h12M8 21l2-5M16 21l-2-5', school: 'M2 9l10-5 10 5-10 5zM6 11v5c3 3 9 3 12 0v-5', book: 'M4 4h7v16H4zM13 4h7v16h-7z', shop: 'M4 10v10h16V10M3 10l2-6h14l2 6zM10 20v-6h4v6', bell: 'M6 17V10a6 6 0 0 1 12 0v7l2 2H4zM10 21h4', dong: 'M3 21V9l6-4 6 4v12M15 12h6v9H3M8 12h2M8 16h2', crane: 'M6 21V4h14M6 8l5-4M17 4v6M15 10h4v4h-4zM3 21h8', note: 'M5 3h14v18H5zM8 8h8M8 12h8M8 16h5' };
+const I = { abc: 'M12 3 3 8l9 5 9-5zM3 8v8l9 5 9-5V8M12 13v8', ruler: 'M3 8h18v8H3zM7 8v3M11 8v4M15 8v3M19 8v4', radius: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 12l6-4', km: 'M4 20 10 4M20 20 14 4M12 5v3M12 11v3M12 17v3', zone: 'M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14', eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6', list: 'M5 3h14v18l-3-2-4 2-4-2-3 2zM8 8h8M8 12h8', top: 'M4 20V11h4v9M10 20V4h4v16M16 20v-6h4v6', cmp: 'M3 17l5-6 4 3 8-9M3 21h18', train: 'M6 3h12v13H6zM6 10h12M8 21l2-5M16 21l-2-5', school: 'M2 9l10-5 10 5-10 5zM6 11v5c3 3 9 3 12 0v-5', book: 'M4 4h7v16H4zM13 4h7v16h-7z', shop: 'M4 10v10h16V10M3 10l2-6h14l2 6zM10 20v-6h4v6', bell: 'M6 17V10a6 6 0 0 1 12 0v7l2 2H4zM10 21h4', dong: 'M3 21V9l6-4 6 4v12M15 12h6v9H3M8 12h2M8 16h2', crane: 'M6 21V4h14M6 8l5-4M17 4v6M15 10h4v4h-4zM3 21h8', note: 'M5 3h14v18H5zM8 8h8M8 12h8M8 16h5' };
 const RAIL = [['ruler', '거리', () => startDraw('line')], ['radius', '반경', () => startDraw('radius')], ['km', '강남거리', b => { S.km = !S.km; b.classList.toggle('on', S.km); render(); }], ['zone', '용도지역', () => { const c = $('[data-ov=district]'); c.checked = !c.checked; c.onchange(); }, 'data-zone'], ['eye', '거리뷰', () => startDraw('rv')],
-  ['note', '내 임장', 0, 'data-side="mine"'], ['bell', '새 거래', 0, 'data-side="news"'], ['dong', '동네시세', 0, 'data-side="dong"'], ['crane', '분양입주', 0, 'data-side="supply"'], ['list', '실거래', 0, 'data-side="deals"'], ['top', 'TOP10', 0, 'data-side="top"'], ['cmp', '단지비교', 0, 'data-side="cmp"'], ['train', '지하철', 0, 'data-poi="subway"'], ['school', '학교', 0, 'data-poi="elem,mid,high"'], ['book', '학원가', 0, 'data-poi="academy"'], ['shop', '상권', 0, 'data-poi="mart,dept,food,cafe"']];
+  ['note', '내 임장', 0, 'data-side="mine"'], ['bell', '새 거래', 0, 'data-side="news"'], ['dong', '동네시세', 0, 'data-side="dong"'], ['crane', '분양입주', 0, 'data-side="supply"'], ['list', '실거래', 0, 'data-side="deals"'], ['top', 'TOP10', 0, 'data-side="top"'], ['cmp', '단지비교', 0, 'data-side="cmp"'], ['train', '지하철', 0, 'data-poi="subway"'], ['abc', '초등학교', () => Zone.toggle(), 'data-zoneb'], ['school', '중·고교', 0, 'data-poi="mid,high"'], ['book', '학원가', 0, 'data-poi="academy"'], ['shop', '상권', 0, 'data-poi="mart,dept,food,cafe"']];
 
 async function boot() {
   API.key = LS.get('data');
@@ -548,7 +551,8 @@ async function boot() {
   $('#sido').innerHTML = '<option value="cap">수도권 전체</option>' + REGIONS.map(r => `<option value="${r[0]}">${esc(r[1])}</option>`).join('');
   $('#period').value = LS.get('period', '12') || '12';
   const code = LS.get('sgg'), ok = regionName(code)[0]; $('#sido').value = ok ? sidoOf(code) : '11'; fillSgg(ok && API.key ? code : '');
-  $('#poiSet').insertAdjacentHTML('beforeend', POI.map(p => `<label><input type="checkbox" value="${p[0]}">${p[1]}</label>`).join(''));
+  $('#poiSet').insertAdjacentHTML('beforeend', '<label><input type="checkbox" id="fZone">초등학교</label>' + POI.map(p => `<label><input type="checkbox" value="${p[0]}">${p[1]}</label>`).join(''));
+  $('#fZone').onchange = e => Zone.toggle(e.target.checked);
   $('#rail').innerHTML = RAIL.map((r, i) => `<button type="button" data-i="${i}" ${r[3] || ''}><svg viewBox="0 0 24 24"><path d="${I[r[0]]}"/></svg><span>${r[1]}</span></button>`).join('');
   $$('#rail button').forEach(b => b.onclick = () => { const r = RAIL[b.dataset.i]; if (b.dataset.side) { S.side = S.side === b.dataset.side ? null : b.dataset.side; if (innerWidth <= 700 && S.side) closeDetail(); renderSide(); } else if (b.dataset.poi) setPoi(b.dataset.poi.split(','), !b.classList.contains('on')); else r[2](b); });
 
@@ -562,7 +566,7 @@ async function boot() {
   document.addEventListener('pointerdown', e => { if (!e.target.closest('#controls')) { $$('.drop').forEach(d => d.hidden = true); $('#results').hidden = true; } else if (!e.target.closest('#searchWrap')) $('#results').hidden = true; });
   $$('#layersPanel fieldset:first-child input,#layersPanel fieldset:first-child select,#fMine').forEach(i => i.oninput = () => { render(); renderSide(); });
   $('#fPins').onchange = renderPins;
-  $$('#poiSet input').forEach(i => i.onchange = () => setPoi([i.value], i.checked));
+  $$('#poiSet input[value]').forEach(i => i.onchange = () => setPoi([i.value], i.checked));
   $$('[data-ov]').forEach(c => c.onchange = () => { if (needKakao()) { c.checked = false; return; } M.layer(c.dataset.ov, c.checked); if (c.dataset.ov === 'district') $('[data-zone]').classList.toggle('on', c.checked); render(); });
   $$('#baseSeg button').forEach(b => b.onclick = () => { if (needKakao()) return; M.base(b.dataset.b); $$('#baseSeg button').forEach(x => x.classList.toggle('on', x === b)); });
   $$('[data-t]').forEach(b => b.onclick = () => { $$('.drop').forEach(d => d.hidden = true); TOOLS[b.dataset.t](); });
@@ -582,7 +586,8 @@ async function boot() {
   } catch (e) { toast('이 브라우저에서는 기록을 저장할 수 없습니다', 6000); }
   await M.init($('#map'), 37.5535, 126.955, 14, kakaoBad(LS.get('kakao')) ? '' : LS.get('kakao'));
   if (kakaoBad(LS.get('kakao'))) { M.error = '카카오 키 칸에 잘못된 값이 있습니다. API 키 설정을 확인하세요'; keyModal(); }
-  let iT; M.onIdle(() => { clearTimeout(iT); iT = setTimeout(() => { render(); if (poiOn.size) renderPoi(); }, 120); });
+  let iT; M.onIdle(() => { clearTimeout(iT); iT = setTimeout(() => { render(); if (poiOn.size) renderPoi(); Zone.refresh(); }, 120); });
+  let rT; new ResizeObserver(() => { clearTimeout(rT); rT = setTimeout(() => { M.resize(); render(); }, 120); }).observe($('#map')); // 화면 크기가 바뀌면 지도도 다시 맞춘다
   M.onClick(mapClick); renderPins(); startSky(); Sync.start();
   if (M.error) toast(M.error, 9000);
   load(ok && API.key ? code : '');

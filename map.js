@@ -91,6 +91,16 @@ const M = {
     const o = (type === 'area' ? L.polygon : L.polyline)(pts, { color, weight: 4, fillOpacity: .18, interactive: false }).addTo(this.map);
     return { remove: () => o.remove() };
   },
+  // 색칠한 구역. rings = [바깥선, 구멍, 구멍…], 각 선은 [[위도, 경도], …]
+  zone(rings, fill, line, alpha, dash) {
+    if (this.kind === 'kakao') {
+      const ps = rings.map(r => r.map(p => new kakao.maps.LatLng(p[0], p[1])));
+      const o = new kakao.maps.Polygon({ path: ps.length > 1 ? ps : ps[0], strokeColor: line, strokeWeight: 3, strokeOpacity: 1, strokeStyle: dash ? 'shortdash' : 'solid', fillColor: fill, fillOpacity: alpha, zIndex: 1 });
+      o.setMap(this.map); return { remove: () => o.setMap(null) };
+    }
+    const o = L.polygon(rings, { color: line, weight: 3, fillColor: fill, fillOpacity: alpha, dashArray: dash ? '7 5' : null, interactive: false }).addTo(this.map);
+    return { remove: () => o.remove() };
+  },
   circle(lat, lng, r, color) {
     if (this.kind === 'kakao') {
       const o = new kakao.maps.Circle({ center: new kakao.maps.LatLng(lat, lng), radius: r, strokeColor: color, strokeWeight: 2, strokeOpacity: .9, fillColor: color, fillOpacity: .06 });
