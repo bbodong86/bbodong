@@ -193,14 +193,14 @@ function render() {
     const [bg, cls] = color(c.year), el = document.createElement('button');
     el.className = 'mk' + (c === S.sel ? ' sel' : ''); el.type = 'button'; el.style.setProperty('--c', bg);
     el.innerHTML = `<b>${S.notes.has(c.id) ? '📝 ' : ''}${esc(c.name)}</b>${tagPrices(c).map(([n, p]) => `<span class="${cls || ''}">${n ? `<i>${n}</i>` : ''}${p}</span>`).join('')}<em>${c.year ? String(c.year).slice(2) + '년' : ''} ${c.units ? c.units.toLocaleString() + '세대' : ''}${S.km ? '<br>강남 ' + kmt(dist(c.lat, c.lng, HUBS[0][1], HUBS[0][2])) : ''}</em>`;
-    el.onclick = e => { e.stopPropagation(); if (!draw) openApt(c); };
+    el.onclick = e => { e.stopPropagation(); if (!draw) openApt(c); else if (draw.t === 'photo' || draw.t === 'pin') mapClick(c.lat, c.lng); };
     marks.push(M.overlay(c.lat, c.lng, el, c === S.sel ? 9 : 2));
   }
 }
 function renderPins() {
   pinMarks.forEach(m => m.remove()); pinMarks = [];
   if (!$('#fPins').checked) return;
-  S.pins.forEach((p, id) => { const el = document.createElement('button'); el.className = 'pin'; el.type = 'button'; el.textContent = '📍'; el.title = p.text; el.onclick = e => { e.stopPropagation(); editPin(id); }; pinMarks.push(M.overlay(p.lat, p.lng, el, 5)); });
+  S.pins.forEach((p, id) => { const el = document.createElement('button'); el.className = 'pin'; el.type = 'button'; el.title = p.text; if (p.photos?.length) { el.classList.add('pic'); el.innerHTML = `<i>📷</i>${p.photos.length > 1 ? `<b>${p.photos.length}</b>` : ''}`; el.setAttribute('aria-label', '사진 메모 보기'); Shot.face(el, p); } else el.textContent = '📍'; el.onclick = e => { e.stopPropagation(); if (draw?.t === 'photo') { stopDraw(); Shot.menu(p.lat, p.lng, id); } else if (!draw) editPin(id); }; pinMarks.push(M.overlay(p.lat, p.lng, el, 5)); });
 }
 
 /* ---------- 주변 시설 (카카오 장소) ---------- */
@@ -475,7 +475,7 @@ async function pickKapt(x) {
 
 /* ---------- 그리기 ---------- */
 let draw = null, shapes = [], lastPath = null;
-const HELP = { line: '지도를 눌러 거리를 재세요', area: '지도를 눌러 면적을 그리세요', radius: '반경의 중심을 누르세요', pin: '메모를 남길 위치를 누르세요', rv: '거리뷰를 볼 위치를 누르세요' };
+const HELP = { line: '지도를 눌러 거리를 재세요', area: '지도를 눌러 면적을 그리세요', radius: '반경의 중심을 누르세요', pin: '메모를 남길 위치를 누르세요', photo: '사진을 남길 위치를 누르세요', rv: '거리뷰를 볼 위치를 누르세요' };
 function startDraw(t) { stopDraw(); draw = { t, pts: [], tmp: [] }; $('#drawBar').hidden = false; $('#drawBar span').textContent = HELP[t]; $$('[data-d=undo],[data-d=done]').forEach(b => b.hidden = !['line', 'area'].includes(t)); $('#map').style.cursor = 'crosshair'; $$('.drop').forEach(d => d.hidden = true); }
 function stopDraw() { draw?.tmp.forEach(x => x.remove()); draw = null; $('#drawBar').hidden = true; $('#map').style.cursor = ''; }
 const len = p => p.slice(1).reduce((a, x, i) => a + dist(p[i][0], p[i][1], x[0], x[1]), 0);
@@ -485,6 +485,7 @@ const tipEl = t => { const e = document.createElement('div'); e.className = 'tip
 function redraw() { draw.tmp.forEach(x => x.remove()); draw.tmp = draw.pts.length ? [M.shape(draw.t, draw.pts, '#e0202b'), M.overlay(...draw.pts.at(-1), tipEl(measure(draw) || '시작'), 20)] : []; $('#drawBar span').textContent = measure(draw) || HELP[draw.t]; }
 function mapClick(lat, lng) {
   if (!draw) { const c = dotAt(lat, lng); if (c) openApt(c); return; }
+  if (draw.t === 'photo') { stopDraw(); return Shot.menu(lat, lng); }
   if (draw.t === 'pin') { stopDraw(); return editPin(crypto.randomUUID(), lat, lng); }
   if (draw.t === 'rv') { stopDraw(); return roadview(lat, lng); }
   if (draw.t === 'radius') { stopDraw(); [500, 1000, 2000].forEach((r, i) => { shapes.push(M.circle(lat, lng, r, ['#e0202b', '#d97706', '#2563a8'][i]), M.overlay(lat + r / 111000, lng, tipEl(`${kmt(r)} · 도보 ${Math.round(r / 67)}분`), 20)); }); return; }
@@ -576,7 +577,7 @@ async function boot() {
   $('#keyBtn').onclick = $('#demoBar button').onclick = keyModal;
   $$('[data-d]').forEach(b => b.onclick = () => ({ undo: () => { draw.pts.pop(); redraw(); }, done: finish, cancel: stopDraw })[b.dataset.d]());
   $$('[data-f]').forEach(b => b.onclick = () => ({
-    full: () => { document.body.classList.toggle('full'); setTimeout(() => M.resize(), 50); }, in: () => M.setZoom(M.zoom() + 1), out: () => M.setZoom(M.zoom() - 1), pin: () => startDraw('pin'),
+    full: () => { document.body.classList.toggle('full'); setTimeout(() => M.resize(), 50); }, in: () => M.setZoom(M.zoom() + 1), out: () => M.setZoom(M.zoom() - 1), pin: () => startDraw('pin'), photo: () => startDraw('photo'),
     loc: () => { if (!navigator.geolocation) return toast('위치 기능을 쓸 수 없습니다'); toast('현재 위치를 찾는 중'); navigator.geolocation.getCurrentPosition(p => { const { latitude: a, longitude: o } = p.coords; M.go(a, o, 16); S.me?.remove(); S.me = M.overlay(a, o, tipEl('현재 위치'), 15); }, () => toast('위치 권한을 허용해 주세요'), { enableHighAccuracy: true, timeout: 15000 }); }
   })[b.dataset.f]());
 
