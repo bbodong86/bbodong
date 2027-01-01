@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>임장하는뽀동</title>
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#12294a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="임장뽀동">
+<link rel="stylesheet" href="style.css?v=20270101g">
+</head>
+<body>
+<header>
+  <canvas id="sky" aria-hidden="true"></canvas>
+  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z"/></svg>
+  <h1>임장하는뽀동</h1>
+  <a id="wx" href="https://open-meteo.com/" target="_blank" rel="noopener"></a>
+  <span id="status" role="status"></span>
+  <button id="syncBtn" type="button">☁ 동기화</button>
+  <button id="keyBtn" type="button">API 키 설정</button>
+</header>
+<div id="controls">
+  <label>시도 <select id="sido"></select></label>
+  <label>시군구 <select id="sgg"></select></label>
+  <label>기간 <select id="period"><option value="12">1년</option><option value="36">3년</option><option value="60">5년</option><option value="120">10년</option></select></label>
+  <div id="searchWrap"><input id="search" type="search" placeholder="아파트 검색" autocomplete="off" aria-label="아파트 검색"><div id="results" hidden></div></div>
+  <button id="layersBtn" type="button" aria-expanded="false">레이어 <b id="layerCnt" hidden></b> ▾</button>
+  <button id="toolsBtn" type="button" aria-expanded="false">도구 ▾</button>
+  <div id="layersPanel" class="drop" hidden>
+    <fieldset><legend>아파트</legend>
+      <label><input type="checkbox" id="fShow" checked>아파트 표시</label>
+      <label><input type="checkbox" id="fAll">겹쳐도 전부 표시</label>
+      <label>전용면적 <select id="fArea"><option value="">거래 많은 평형</option><option value="0-50">50㎡ 미만</option><option value="50-62">59㎡대</option><option value="62-80">62~80㎡</option><option value="80-86">84㎡대</option><option value="86-999">대형(86㎡ 이상)</option></select></label>
+      <label>준공 <input id="fY1" type="number" placeholder="시작">~<input id="fY2" type="number" placeholder="끝"></label>
+      <label>최소 세대수 <input id="fUnits" type="number" min="0" placeholder="0"></label>
+      <label>매매가(억) <input id="fP1" type="number" step="0.5" placeholder="최소">~<input id="fP2" type="number" step="0.5" placeholder="최대"></label>
+    </fieldset>
+    <fieldset id="poiSet"><legend>학교 · 생활</legend></fieldset>
+    <fieldset><legend>지도 배경</legend>
+      <div class="seg" id="baseSeg"><button data-b="normal" class="on" type="button">일반</button><button data-b="sat" type="button">위성</button></div>
+      <label><input type="checkbox" data-ov="district">용도지역·지적편집도</label>
+      <label><input type="checkbox" data-ov="terrain">지형</label>
+      <label><input type="checkbox" data-ov="traffic">교통정보</label>
+      <label><input type="checkbox" data-ov="roadview">거리뷰 가능 도로</label>
+    </fieldset>
+    <fieldset><legend>내 기록</legend>
+      <label><input type="checkbox" id="fPins" checked>지도 메모 핀</label>
+      <label><input type="checkbox" id="fMine">임장노트 쓴 단지만</label>
+    </fieldset>
+  </div>
+  <div id="toolsPanel" class="drop" hidden>
+    <fieldset><legend>경로 · 면적</legend>
+      <button data-t="line" type="button">거리·경로 그리기</button><button data-t="area" type="button">면적 그리기</button><button data-t="clear" type="button">그린 것 지우기</button><button data-t="gpx" type="button">경로 GPX 저장</button><button data-t="gpxin" type="button">GPX 불러오기</button><input type="file" id="gpxFile" accept=".gpx" hidden></fieldset>
+    <fieldset><legend>백업</legend>
+      <button data-t="backup" type="button">임장 기록 백업</button><button data-t="restore" type="button">임장 기록 복원</button><button data-t="csv" type="button">실거래 CSV 저장</button><input type="file" id="restoreFile" accept=".json" hidden></fieldset>
+    <fieldset><legend>데이터</legend>
+      <button data-t="refresh" type="button">시세 새로 받기</button><button data-t="keys" type="button">API 키 설정</button><button data-t="install" type="button">바탕화면에 앱 설치</button></fieldset>
+    <fieldset><legend>바로가기</legend>
+      <a href="https://hogangnono.com" target="_blank" rel="noopener">호갱노노</a><a href="https://asil.kr" target="_blank" rel="noopener">아실</a><a href="https://m.richgo.ai/pc" target="_blank" rel="noopener">리치고</a><a href="https://land.naver.com" target="_blank" rel="noopener">네이버 부동산</a><a href="https://map.kakao.com" target="_blank" rel="noopener">카카오맵</a></fieldset>
+  </div>
+</div>
+<main>
+  <div id="map"></div>
+  <nav id="rail" aria-label="지도 도구"></nav>
+  <div id="crumb"></div>
+  <div id="demoBar" hidden>예시 데이터입니다. 실제 단지·시세가 아닙니다. <button type="button">키 넣고 실제 시세 보기</button></div>
+  <div id="drawBar" hidden><span></span><button data-d="undo" type="button">직전 취소</button><button data-d="done" type="button">완료</button><button data-d="cancel" type="button">그만두기</button></div>
+  <div id="floats"><button data-f="full" title="전체화면" aria-label="전체화면">⛶</button><button data-f="loc" title="현재 위치" aria-label="현재 위치">◎</button><button data-f="pin" title="지도에 메모 핀" aria-label="지도에 메모 핀">📍</button><button data-f="in" aria-label="확대">＋</button><button data-f="out" aria-label="축소">－</button></div>
+  <div id="legend"><i style="background:#3a22c9"></i>8년 이하<i style="background:#e0202b"></i>16년 이하<i style="background:#ffee00"></i>30년 이하<i style="background:#555b66"></i>30년 초과</div>
+  <aside id="detail" hidden></aside>
+  <aside id="side" hidden></aside>
+</main>
+<div id="modal" hidden><div id="modalBox" role="dialog" aria-modal="true"></div></div>
+<div id="toast" role="status"></div>
+<script src="regions.js?v=20270101g"></script><script src="map.js?v=20270101g"></script><script src="data.js?v=20270101g"></script><script src="install.js?v=20270101g"></script><script src="wide.js?v=20270101g"></script><script src="plus.js?v=20270101g"></script><script src="config.js?v=20270101g"></script><script src="sync.js?v=20270101g"></script><script src="sky.js?v=20270101g"></script><script src="app.js?v=20270101g"></script>
+</body>
+</html>
