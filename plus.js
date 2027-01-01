@@ -42,7 +42,7 @@ async function notePos(n) {
 async function jump(id, sgg, tab) {
   let c = S.list.find(x => x.id === id);
   if (!c && sgg !== 'demo' && API.key) { await goRegion(sgg, false); c = S.list.find(x => x.id === id); }
-  if (c) { S.tab = tab; open(c, true); } else toast('불러온 기간에 이 단지의 거래가 없습니다. 기간을 늘려 보세요');
+  if (c) { S.tab = tab; openApt(c, true); } else toast('불러온 기간에 이 단지의 거래가 없습니다. 기간을 늘려 보세요');
 }
 
 /* ---------- 임장 보고서 ---------- */

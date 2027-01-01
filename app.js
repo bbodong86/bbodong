@@ -191,7 +191,7 @@ function render() {
     const [bg, cls] = color(c.year), el = document.createElement('button');
     el.className = 'mk' + (c === S.sel ? ' sel' : ''); el.type = 'button'; el.style.setProperty('--c', bg);
     el.innerHTML = `<b>${S.notes.has(c.id) ? '📝 ' : ''}${esc(c.name)}</b>${tagPrices(c).map(([n, p]) => `<span class="${cls || ''}">${n ? `<i>${n}</i>` : ''}${p}</span>`).join('')}<em>${c.year ? String(c.year).slice(2) + '년' : ''} ${c.units ? c.units.toLocaleString() + '세대' : ''}${S.km ? '<br>강남 ' + kmt(dist(c.lat, c.lng, HUBS[0][1], HUBS[0][2])) : ''}</em>`;
-    el.onclick = e => { e.stopPropagation(); if (!draw) open(c); };
+    el.onclick = e => { e.stopPropagation(); if (!draw) openApt(c); };
     marks.push(M.overlay(c.lat, c.lng, el, c === S.sel ? 9 : 2));
   }
 }
@@ -255,7 +255,7 @@ function chart(el, series, dots, fmt) {
 function monthly(rows, f = r => r.p) { const m = {}; rows.forEach(r => (m[r.t.slice(0, 4) + r.t.slice(5, 7)] ||= []).push(f(r))); return Object.keys(m).sort().map(k => [k, median(m[k]), m[k].length]); }
 
 /* ---------- 단지 상세 ---------- */
-function open(c, go) {
+function openApt(c, go) {
   S.sel = c; S.hist = 24; const b = band(), ts = types(c), mt = mainType(c);
   S.area = b ? ts.find(t => t >= Math.floor(b[0]) && t < b[1]) ?? mt : mt;
   if (innerWidth <= 700) { S.side = null; renderSide(); }
@@ -431,7 +431,7 @@ function renderSide() {
     $$('[data-un]', el).forEach(b => b.onclick = () => { S.cmp = S.cmp.filter(c => c.id !== b.dataset.un); renderSide(); if (S.sel) renderDetail(); });
   } else PLUS[S.side]?.(el, head);
   $('[data-x]', el).onclick = () => { S.side = null; renderSide(); };
-  $$('tr[data-id]', el).forEach(r => r.onclick = () => { const c = S.list.find(x => x.id === r.dataset.id); if (c) open(c, true); });
+  $$('tr[data-id]', el).forEach(r => r.onclick = () => { const c = S.list.find(x => x.id === r.dataset.id); if (c) openApt(c, true); });
 }
 
 /* ---------- 검색 ---------- */
@@ -445,7 +445,7 @@ async function search(q) {
   const run = ++sRun, box = $('#results'), k = norm(q); if (!k) { box.hidden = true; return; }
   const hits = S.list.filter(c => norm(c.name).includes(k) || norm(c.umd + c.name).includes(k)).slice(0, 12), acts = [];
   const row = (a, b, fn) => { acts.push(fn); return `<button type="button" data-n="${acts.length - 1}"><b>${esc(a)}</b><br><small>${esc(b)}</small></button>`; };
-  const local = hits.map(c => row(c.name, `${c.umd} · ${c.year}년 · ${sum(c).last ? eok(sum(c).last.p) : '매매 없음'}`, () => open(c, true))).join('');
+  const local = hits.map(c => row(c.name, `${c.umd} · ${c.year}년 · ${sum(c).last ? eok(sum(c).last.p) : '매매 없음'}`, () => openApt(c, true))).join('');
   const show = h => { box.hidden = false; box.innerHTML = h; $$('button', box).forEach(b => b.onclick = () => { box.hidden = true; acts[b.dataset.n](); }); };
   show(local || '<p>찾는 중…</p>');
   if (!API.key) return show(local || '<p>공공데이터 키를 넣으면 전국 아파트를 검색할 수 있습니다.</p>');
@@ -465,7 +465,7 @@ async function pickKapt(x) {
   await goRegion(x.s, false);
   const dong = x.a.slice(2), nm = norm(x.n), inD = S.list.filter(c => c.sgg === x.s && dong.includes(c.umd.split(' ').pop()));
   const c = inD.find(c => norm(c.name) === nm) || inD.find(c => norm(c.name).includes(nm) || nm.includes(norm(c.name)));
-  if (c) return open(c, true);
+  if (c) return openApt(c, true);
   toast(`${x.n}: 불러온 기간에 거래가 없습니다. 기간을 늘려 보세요`, 5000);
   if (M.kind === 'kakao') { const p = await M.places({ kw: x.a.slice(1).join(' ') + ' ' + x.n }, false, 1); if (p[0]) M.go(+p[0].y, +p[0].x, 16); }
 }
@@ -481,7 +481,7 @@ const measure = d => d.t === 'line' ? `${kmt(len(d.pts))} · 도보 약 ${Math.m
 const tipEl = t => { const e = document.createElement('div'); e.className = 'tip'; e.textContent = t; return e; };
 function redraw() { draw.tmp.forEach(x => x.remove()); draw.tmp = draw.pts.length ? [M.shape(draw.t, draw.pts, '#e0202b'), M.overlay(...draw.pts.at(-1), tipEl(measure(draw) || '시작'), 20)] : []; $('#drawBar span').textContent = measure(draw) || HELP[draw.t]; }
 function mapClick(lat, lng) {
-  if (!draw) { const c = dotAt(lat, lng); if (c) open(c); return; }
+  if (!draw) { const c = dotAt(lat, lng); if (c) openApt(c); return; }
   if (draw.t === 'pin') { stopDraw(); return editPin(crypto.randomUUID(), lat, lng); }
   if (draw.t === 'rv') { stopDraw(); return roadview(lat, lng); }
   if (draw.t === 'radius') { stopDraw(); [500, 1000, 2000].forEach((r, i) => { shapes.push(M.circle(lat, lng, r, ['#e0202b', '#d97706', '#2563a8'][i]), M.overlay(lat + r / 111000, lng, tipEl(`${kmt(r)} · 도보 ${Math.round(r / 67)}분`), 20)); }); return; }
