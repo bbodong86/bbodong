@@ -69,7 +69,7 @@ async function loadWide(code, { move = true, force = false } = {}) {
       r.list.forEach(x => { const p = pos[x.id]; if (p) { [x.lat, x.lng] = p; if (p[2]) x.units = p[2]; if (p[3]) x.kapt = p[3]; } });
       S.list = S.list.concat(r.list); S.loaded.add(c); done++; S.wait[c].ok();
       if (r.fail) { failed++; why = r.why; if (++row >= 4) stop = true; } else row = 0;
-      const miss = r.list.filter(x => !x.lat); geoAll += miss.length; geoQ.push(...miss); show();
+      const miss = r.list.filter(x => !x.lat); geoAll += miss.length; geoQ.push(...miss); show(); Live.soon();
     }
   };
   const seek = async () => {
@@ -136,3 +136,75 @@ function drawDots(view) {
   return M.cover(cv, W, H);
 }
 function dotAt(lat, lng) { const [x, y] = M.px(lat, lng); let best, bd = 100; dotHits.forEach(d => { const q = (d[0] - x) ** 2 + (d[1] - y) ** 2; if (q < bd) { bd = q; best = d[2]; } }); return best; }
+
+/* 보고 있는 지역의 최근 석 달 거래를 수시로 다시 확인해 지도에 바로 반영한다 */
+const Live = {
+  run: 0, done: {}, busy: false, seen: 0, t: 0,
+  when() { const d = new Date(this.seen), h = d.toLocaleTimeString('ko', { hour: '2-digit', minute: '2-digit', hour12: false }); return d.toDateString() === new Date().toDateString() ? h : `${d.getMonth() + 1}/${d.getDate()} ${h}`; },
+  soon() { clearTimeout(this.t); this.t = setTimeout(() => this.go(), 1500); },
+  // 지금 화면에 단지가 있는 시군구를 단지가 많은 순으로
+  view() {
+    const b = M.bounds(), n = {};
+    S.list.forEach(c => { if (c.lat > b.s && c.lat < b.n && c.lng > b.w && c.lng < b.e) n[c.sgg] = (n[c.sgg] || 0) + 1; });
+    return Object.keys(n).filter(c => !S.codes || S.loaded.has(c)).sort((x, y) => n[y] - n[x]);
+  },
+  async go() {
+    if (this.busy || document.hidden || !API.key || S.demo || !M.map || !S.list.length) return;
+    if (this.run !== S.run) { this.run = S.run; this.done = {}; this.seen = 0; }
+    const run = S.run, stale = () => run !== S.run, ttl = M.zoom() >= 12 ? HOUR : 6 * HOUR, all = this.view();
+    // 방금 물어본 곳은 10분 동안 다시 묻지 않는다 (서버가 쉬는 중일 때 되풀이하지 않게)
+    const todo = all.filter(c => { const d = this.done[c]; return !d || Date.now() - d.at > ttl && Date.now() - d.ask > 10 * 6e4; });
+    this.busy = true; let add = 0, moved = false;
+    try {
+      for (const code of todo.slice(0, 4)) {
+        const r = await this.region(code, ttl, stale); if (stale()) return;
+        add += r.add; moved = moved || r.moved;
+      }
+    } catch (e) { console.warn('실거래 확인 실패', e); } finally { this.busy = false; }
+    if (stale()) return this.soon();
+    const at = all.map(c => this.done[c]?.at).filter(Boolean); this.seen = at.length ? Math.min(...at) : 0; crumb();
+    if (moved) { render(); if (['deals', 'top', 'dong'].includes(S.side)) renderSide(); }
+    if (add) toast(`새로 신고된 실거래 ${add.toLocaleString()}건을 지도에 반영했습니다`, 4500);
+    if (todo.length > 4) this.soon();
+  },
+  async region(code, ttl, stale) {
+    const ms = months(3), got = { sale: {}, rent: {} }, ask = Date.now();
+    await pool(ms.flatMap((m, i) => [['sale', m, i], ['rent', m, i]]), 3, async ([k, m, i]) => {
+      if (stale()) return;
+      try { got[k][m] = await API.month(k, code, m, i, k === 'sale' ? ttl : 6 * HOUR); } catch (e) { /* 못 받은 달은 지금 값을 둔다 */ }
+    });
+    if (stale()) return { add: 0, moved: false };
+    const ats = await Promise.all(ms.map(m => DB.get('cache', `sale:${code}:${m}`).then(c => c?.at || 0, () => 0)));
+    if (stale()) return { add: 0, moved: false };
+    this.done[code] = { ask, at: Math.min(...ats) };
+    const ymOf = r => r.t.slice(0, 4) + r.t.slice(5, 7), late = (a, b) => b.t.localeCompare(a.t), key = r => [r.t, r.a, r.f, r.p, r.m || 0, r.c || 0].join('|');
+    const fresh = new Map(group(code, Object.values(got.sale).flat(), Object.values(got.rent).flat()).map(c => [c.id, c]));
+    let add = 0, moved = false; const mine = S.list.filter(c => c.sgg === code), have = new Set(mine.map(c => c.id));
+    for (const c of mine) {
+      const f = fresh.get(c.id), mix = (old, now, g) => old.filter(r => !g[ymOf(r)]).concat(now || []).sort(late);
+      let n = { ...c, sales: mix(c.sales, f?.sales, got.sale), rents: mix(c.rents, f?.rents, got.rent) };
+      if (S.codes) n = slimRegion([n])[0];
+      const was = c.sales.map(key).sort(), now = n.sales.map(key).sort(), rOld = c.rents.map(key).sort().join(), rNow = n.rents.map(key).sort().join();
+      if (was.join() === now.join() && rOld === rNow) continue;
+      const left = {}; was.forEach(k => left[k] = (left[k] || 0) + 1);
+      n.sales.forEach(r => { const k = key(r); if (left[k]) left[k]--; else if (!r.c) add++; });
+      c.sales = n.sales; c.rents = n.rents; c.fullN = 0; cache.delete(c); moved = true;
+      if (c === S.sel && ['sise', 'deal'].includes(S.tab)) { if (S.codes) hydrate(c); else renderDetail(); }
+    }
+    // 처음 거래가 나온 단지
+    let born = [...fresh.values()].filter(c => !have.has(c.id)); if (S.codes) born = slimRegion(born);
+    if (born.length) {
+      const pos = (await DB.get('cache', 'pos:' + code).catch(() => null))?.v || {}; if (stale()) return { add, moved };
+      born.forEach(c => { const p = pos[c.id]; if (p) { [c.lat, c.lng] = p; if (p[2]) c.units = p[2]; if (p[3]) c.kapt = p[3]; } add += c.sales.filter(r => !r.c).length; });
+      S.list = S.list.concat(born); moved = true;
+      if (canGeo()) await pool(born.filter(c => !c.lat), 3, async c => { try { await locate(c); if (c.lat) saveInfo(code); } catch (e) { c.noPos = 'err'; } });
+      if (stale()) return { add, moved };
+    }
+    // 다시 열 때도 새 값으로 보이게 묶음 저장본을 고친다 (받은 시각은 그대로 두어 전체 갱신 주기를 지킨다)
+    if (moved && S.codes) {
+      const w = await DB.get('cache', 'w:' + code).catch(() => null);
+      if (w && !stale()) await DB.put('cache', 'w:' + code, { ...w, v: slimRegion(S.list.filter(c => c.sgg === code)) }).catch(() => {});
+    }
+    return { add, moved };
+  }
+};

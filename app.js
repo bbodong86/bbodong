@@ -3,6 +3,8 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const LS = { get: (k, d = '') => localStorage.getItem('imjang.' + k) ?? d, set: (k, v) => localStorage.setItem('imjang.' + k, v) };
 const won = v => { const e = Math.floor(v / 1e4), r = Math.round(v % 1e4); return e ? e + '억' + (r ? ' ' + r.toLocaleString() : '') : r.toLocaleString() + '만'; };
 const eok = v => v >= 1e4 ? +(v / 1e4).toFixed(v >= 1e5 ? 1 : 2) + '억' : Math.round(v).toLocaleString() + '만';
+// 거래 한 건의 금액은 반올림하지 않는다 (12억 3,500 → 12.35억)
+const exact = v => v >= 1e4 ? +(v / 1e4).toFixed(4) + '억' : Math.round(v).toLocaleString() + '만';
 const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const dist = (a, b, c, d) => { const R = Math.PI / 180, h = Math.sin((c - a) * R / 2) ** 2 + Math.cos(a * R) * Math.cos(c * R) * Math.sin((d - b) * R / 2) ** 2; return 12742e3 * Math.asin(Math.sqrt(h)); };
 const kmt = m => m < 1000 ? Math.round(m) + 'm' : (m / 1000).toFixed(m < 1e4 ? 2 : 1) + 'km';
@@ -50,7 +52,7 @@ function fillSgg(sel) {
   $('#sgg').innerHTML = '<option value="">선택</option>' + (r && r[2].length > 1 ? `<option value="${r[0]}">${esc(r[1])} 전체</option>` : '') + (r ? r[2].map(([c, n]) => `<option value="${c}">${esc(n || r[1])}</option>`).join('') : '');
   if (sel) $('#sgg').value = sel;
 }
-function crumb() { const [a, b] = regionName(S.sgg); $('#crumb').textContent = S.demo ? '예시 지역' : a + (b ? ' › ' + b : ''); }
+function crumb() { const [a, b] = regionName(S.sgg); $('#crumb').textContent = S.demo ? '예시 지역' : a + (b ? ' › ' + b : '') + (Live.seen && Live.run === S.run ? ' · 실거래 확인 ' + Live.when() : ''); }
 
 async function load(code, { move = true, force = false } = {}) {
   if (API.key && codesOf(code)) return loadWide(code, { move, force });
@@ -87,7 +89,7 @@ async function load(code, { move = true, force = false } = {}) {
   if (fails.length) toast(`${['sale', 'rent'].map(k => [k === 'sale' ? '매매' : '전월세', fails.filter(f => f[0] === k).length]).filter(x => x[1]).map(x => x.join(' ') + '개월분').join(', ')}을 못 받았습니다. ${fails[0][1]}`, 8000);
   const cnt = S.list.reduce((a, c) => a + c.sales.length, 0);
   const base = `${full} · ${S.list.length.toLocaleString()}개 단지 · 매매 ${cnt.toLocaleString()}건` + (fails.length ? ' · 일부 누락' : '');
-  status(base); render(); renderSide(); ready(); checkNews();
+  status(base); render(); renderSide(); ready(); checkNews(); Live.soon();
 
   // 거래 많은 단지부터 좌표와 세대수를 채운다
   const order = [...S.list].sort((a, b) => b.sales.length - a.sales.length);
@@ -161,10 +163,10 @@ const BANDS = [['59', 50, 62], ['84', 80, 86]];
 // 이름표 가격: 전용 59㎡대와 84㎡대의 최근 매매. 둘 다 없으면 대표 평형
 function tagPrices(c) {
   const s = sum(c); if (s.tag) return s.tag;
-  const one = (n, x) => x.last && [n, eok(x.last.p)];
+  const one = (n, x) => x.last && [n, exact(x.last.p), x.last];
   let r = band() ? [one('', s)] : BANDS.map(([n, a, b]) => one(n, calc(c, [a, b])));
-  r = r.filter(Boolean); if (!r.length && s.last) r = [[String(s.t), eok(s.last.p)]];
-  return s.tag = r.length ? r : [['', s.jl ? '전세 ' + eok(s.jl.p) : '매매 없음']];
+  r = r.filter(Boolean); if (!r.length && s.last) r = [[String(s.t), exact(s.last.p), s.last]];
+  return s.tag = r.length ? r : [['', s.jl ? '전세 ' + exact(s.jl.p) : '매매 없음', s.jl]];
 }
 function render() {
   if (!M.map) return;
@@ -186,13 +188,13 @@ function render() {
     if (cnt >= (all ? 600 : 220)) break;
     if (!all) { // 겹치는 이름표는 거래 많은 단지만 남긴다
       const x = (c.lng - b.w) / (b.e - b.w) * W, y = (b.n - c.lat) / (b.n - b.s) * H;
-      if (put.some(p => Math.abs(p[0] - x) < 92 && Math.abs(p[1] - y) < 74)) continue;
+      if (put.some(p => Math.abs(p[0] - x) < 112 && Math.abs(p[1] - y) < 74)) continue;
       put.push([x, y]);
     }
     cnt++;
     const [bg, cls] = color(c.year), el = document.createElement('button');
     el.className = 'mk' + (c === S.sel ? ' sel' : ''); el.type = 'button'; el.style.setProperty('--c', bg);
-    el.innerHTML = `<b>${S.notes.has(c.id) ? '📝 ' : ''}${esc(c.name)}</b>${tagPrices(c).map(([n, p]) => `<span class="${cls || ''}">${n ? `<i>${n}</i>` : ''}${p}</span>`).join('')}<em>${c.year ? String(c.year).slice(2) + '년' : ''} ${c.units ? c.units.toLocaleString() + '세대' : ''}${S.km ? '<br>강남 ' + kmt(dist(c.lat, c.lng, HUBS[0][1], HUBS[0][2])) : ''}</em>`;
+    el.innerHTML = `<b>${S.notes.has(c.id) ? '📝 ' : ''}${esc(c.name)}</b>${tagPrices(c).map(([n, p, r]) => `<span class="${cls || ''}">${n ? `<i>${n}</i>` : ''}${p}${r ? `<u>${r.g === '직거래' ? '직 ' : ''}${r.t.slice(2, 7).replace('-', '.')}</u>` : ''}</span>`).join('')}<em>${c.year ? String(c.year).slice(2) + '년' : ''} ${c.units ? c.units.toLocaleString() + '세대' : ''}${S.km ? '<br>강남 ' + kmt(dist(c.lat, c.lng, HUBS[0][1], HUBS[0][2])) : ''}</em>`;
     el.onclick = e => { e.stopPropagation(); if (!draw) openApt(c); else if (draw.t === 'photo' || draw.t === 'pin') mapClick(c.lat, c.lng); };
     marks.push(M.overlay(c.lat, c.lng, el, c === S.sel ? 9 : 2));
   }
@@ -295,7 +297,7 @@ const rentTxt = r => won(r.p) + (r.m ? ' / ' + r.m.toLocaleString() + '만' : ''
 function typeTable(c) {
   const top = t => BANDS.some(b => t >= b[1] && t < b[2]) ? 0 : 1, ts = types(c).sort((a, b) => top(a) - top(b) || a - b);
   const cell = (r, f) => r ? `<b>${f(r)}</b><br><small class="mute">${r.t.slice(2).replace(/-/g, '.')}</small>` : '—';
-  return `<h3>평형별 최근 거래</h3><table><thead><tr><th>전용</th><th>매매</th><th>전세</th><th>월세</th></tr></thead><tbody>${ts.map(t => { const s = calc(c, t); return `<tr class="go${t === S.area ? ' cur' : ''}" data-ty="${t}"><td><b>${t}㎡</b><br><small class="mute">${py(t)}</small></td><td>${cell(s.last, r => eok(r.p))}</td><td>${cell(s.jl, r => eok(r.p))}</td><td>${cell(c.rents.find(r => r.m && inType(r, t)), r => eok(r.p) + ' / ' + r.m)}</td></tr>`; }).join('')}</tbody></table><p class="mute">평형을 누르면 아래 내용이 그 평형으로 바뀝니다. 월세는 보증금 / 월세(만원)입니다.${S.sel?.loading ? '<br><b>전월세 전체 내역을 불러오는 중…</b>' : ''}</p>`;
+  return `<h3>평형별 최근 거래</h3><table><thead><tr><th>전용</th><th>매매</th><th>전세</th><th>월세</th></tr></thead><tbody>${ts.map(t => { const s = calc(c, t); return `<tr class="go${t === S.area ? ' cur' : ''}" data-ty="${t}"><td><b>${t}㎡</b><br><small class="mute">${py(t)}</small></td><td>${cell(s.last, r => exact(r.p))}</td><td>${cell(s.jl, r => exact(r.p))}</td><td>${cell(c.rents.find(r => r.m && inType(r, t)), r => exact(r.p) + ' / ' + r.m)}</td></tr>`; }).join('')}</tbody></table><p class="mute">평형을 누르면 아래 내용이 그 평형으로 바뀝니다. 월세는 보증금 / 월세(만원)입니다.${S.sel?.loading ? '<br><b>전월세 전체 내역을 불러오는 중…</b>' : ''}</p>`;
 }
 const rentList = (title, rows, k) => `<h3>${title}</h3>` + (rows.length ? `<table><tbody>${rows.slice(0, 5).map(r => `<tr><td>${r.t}</td><td><b>${rentTxt(r)}</b></td><td>${esc(r.f)}층</td><td>${esc(r.g)}</td></tr>`).join('')}</tbody></table>${rows.length > 5 ? `<p><button class="wide" data-dk="${k}">전체 ${rows.length}건 보기</button></p>` : ''}` : '<p class="mute">이 평형은 기간 내 거래가 없습니다.</p>');
 function tabSise(c, el) {
@@ -406,7 +408,7 @@ async function roadview(lat, lng) {
 /* ---------- 오른쪽 목록 ---------- */
 let rankBy = 'high';
 const RANKS = {
-  high: ['최고가', c => sum(c).last?.p, eok], vol: ['거래량', c => c.sales.filter(okSale).length || null, v => v + '건'],
+  high: ['최고가', c => sum(c).last?.p, exact], vol: ['거래량', c => c.sales.filter(okSale).length || null, v => v + '건'],
   up: ['상승률', c => { const p = monthly(sum(c).s); return p.length >= 4 ? median(p.slice(-2).map(x => x[1])) / median(p.slice(0, 2).map(x => x[1])) - 1 : null; }, v => (v * 100).toFixed(1) + '%'],
   ratio: ['전세가율', c => sum(c).ratio, v => Math.round(v * 100) + '%'], gap: ['갭 작은 순', c => { const g = sum(c).gap; return g == null ? null : -g; }, v => v > 0 ? '−' + eok(v) : eok(-v)]
 };
@@ -429,7 +431,7 @@ function renderSide() {
   } else if (S.side === 'cmp') {
     const C = S.cmp.map(fullOf), col = ['#257de0', '#f47230', '#00b894', '#f2a600'];
     const line = (t, f) => `<tr><th>${t}</th>${C.map(c => `<td>${f(c)}</td>`).join('')}</tr>`, t = c => calc(c, mainType(c));
-    el.innerHTML = head('단지 비교') + (C.length ? `<div id="cmpCh"></div><p class="mute">전용 3.3㎡당 월 중위 매매가</p><table><tbody>${line('단지', c => `<b>${esc(c.name)}</b>`)}${line('준공', c => c.year || '—')}${line('세대', c => c.units ? c.units.toLocaleString() : '—')}${line('대표 평형', c => mainType(c) + '㎡')}${line('최근 매매', c => t(c).last ? eok(t(c).last.p) : '—')}${line('최근 전세', c => t(c).jl ? eok(t(c).jl.p) : '—')}${line('전세가율', c => t(c).ratio ? Math.round(t(c).ratio * 100) + '%' : '—')}${line('매매 건수', c => c.sales.filter(okSale).length)}${line('강남역', c => c.lat ? kmt(dist(c.lat, c.lng, HUBS[0][1], HUBS[0][2])) : '—')}${line('내 평점', c => S.notes.get(c.id)?.star ? S.notes.get(c.id).star + '점' : '—')}${C.some(c => S.notes.has(c.id)) ? line('장점', c => esc(S.notes.get(c.id)?.pros || '—')) + line('단점', c => esc(S.notes.get(c.id)?.cons || '—')) + line('체크 평균', c => avgScore(S.notes.get(c.id))?.toFixed(1) ?? '—') + checks().filter(k => C.some(c => S.notes.get(c.id)?.score?.[k])).map(k => line(esc(k), c => +S.notes.get(c.id)?.score?.[k] || '—')).join('') : ''}${line('', c => `<button data-un="${esc(c.id)}">빼기</button>`)}</tbody></table>` : '<p class="mute">단지를 누르고 "비교에 담기"를 선택하세요. 4개까지 담을 수 있고, 지역을 바꿔도 유지됩니다.</p>');
+    el.innerHTML = head('단지 비교') + (C.length ? `<div id="cmpCh"></div><p class="mute">전용 3.3㎡당 월 중위 매매가</p><table><tbody>${line('단지', c => `<b>${esc(c.name)}</b>`)}${line('준공', c => c.year || '—')}${line('세대', c => c.units ? c.units.toLocaleString() : '—')}${line('대표 평형', c => mainType(c) + '㎡')}${line('최근 매매', c => t(c).last ? exact(t(c).last.p) : '—')}${line('최근 전세', c => t(c).jl ? eok(t(c).jl.p) : '—')}${line('전세가율', c => t(c).ratio ? Math.round(t(c).ratio * 100) + '%' : '—')}${line('매매 건수', c => c.sales.filter(okSale).length)}${line('강남역', c => c.lat ? kmt(dist(c.lat, c.lng, HUBS[0][1], HUBS[0][2])) : '—')}${line('내 평점', c => S.notes.get(c.id)?.star ? S.notes.get(c.id).star + '점' : '—')}${C.some(c => S.notes.has(c.id)) ? line('장점', c => esc(S.notes.get(c.id)?.pros || '—')) + line('단점', c => esc(S.notes.get(c.id)?.cons || '—')) + line('체크 평균', c => avgScore(S.notes.get(c.id))?.toFixed(1) ?? '—') + checks().filter(k => C.some(c => S.notes.get(c.id)?.score?.[k])).map(k => line(esc(k), c => +S.notes.get(c.id)?.score?.[k] || '—')).join('') : ''}${line('', c => `<button data-un="${esc(c.id)}">빼기</button>`)}</tbody></table>` : '<p class="mute">단지를 누르고 "비교에 담기"를 선택하세요. 4개까지 담을 수 있고, 지역을 바꿔도 유지됩니다.</p>');
     if (C.length) chart($('#cmpCh'), C.map((c, i) => ({ name: c.name, color: col[i], pts: monthly(c.sales.filter(r => okSale(r) && r.a), r => r.p / r.a * 3.3058) })), [], eok);
     $$('[data-un]', el).forEach(b => b.onclick = () => { S.cmp = S.cmp.filter(c => c.id !== b.dataset.un); renderSide(); if (S.sel) renderDetail(); });
   } else PLUS[S.side]?.(el, head);
@@ -448,7 +450,7 @@ async function search(q) {
   const run = ++sRun, box = $('#results'), k = norm(q); if (!k) { box.hidden = true; return; }
   const hits = S.list.filter(c => norm(c.name).includes(k) || norm(c.umd + c.name).includes(k)).slice(0, 12), acts = [];
   const row = (a, b, fn) => { acts.push(fn); return `<button type="button" data-n="${acts.length - 1}"><b>${esc(a)}</b><br><small>${esc(b)}</small></button>`; };
-  const local = hits.map(c => row(c.name, `${c.umd} · ${c.year}년 · ${sum(c).last ? eok(sum(c).last.p) : '매매 없음'}`, () => openApt(c, true))).join('');
+  const local = hits.map(c => row(c.name, `${c.umd} · ${c.year}년 · ${sum(c).last ? exact(sum(c).last.p) : '매매 없음'}`, () => openApt(c, true))).join('');
   const show = h => { box.hidden = false; box.innerHTML = h; $$('button', box).forEach(b => b.onclick = () => { box.hidden = true; acts[b.dataset.n](); }); };
   show(local || '<p>찾는 중…</p>');
   if (!API.key) return show(local || '<p>공공데이터 키를 넣으면 전국 아파트를 검색할 수 있습니다.</p>');
@@ -587,7 +589,8 @@ async function boot() {
   } catch (e) { toast('이 브라우저에서는 기록을 저장할 수 없습니다', 6000); }
   await M.init($('#map'), 37.5535, 126.955, 14, kakaoBad(LS.get('kakao')) ? '' : LS.get('kakao'));
   if (kakaoBad(LS.get('kakao'))) { M.error = '카카오 키 칸에 잘못된 값이 있습니다. API 키 설정을 확인하세요'; keyModal(); }
-  let iT; M.onIdle(() => { clearTimeout(iT); iT = setTimeout(() => { render(); if (poiOn.size) renderPoi(); Zone.refresh(); }, 120); });
+  let iT; M.onIdle(() => { clearTimeout(iT); iT = setTimeout(() => { render(); if (poiOn.size) renderPoi(); Zone.refresh(); }, 120); Live.soon(); });
+  setInterval(() => Live.go(), 5 * 6e4); document.addEventListener('visibilitychange', () => { if (!document.hidden) Live.soon(); });
   let rT; new ResizeObserver(() => { clearTimeout(rT); rT = setTimeout(() => { M.resize(); render(); }, 120); }).observe($('#map')); // 화면 크기가 바뀌면 지도도 다시 맞춘다
   M.onClick(mapClick); renderPins(); startSky(); Sync.start();
   if (M.error) toast(M.error, 9000);

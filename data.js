@@ -105,7 +105,8 @@ const API = {
   },
 
   month(kind, sgg, ym, age, force) {
-    const ttl = force && age < 3 ? 0 : age < 3 ? 12 * HOUR : 30 * DAY;
+    // force: true면 무조건 새로, 숫자면 그 시간(ms)이 지났을 때만 새로
+    const ttl = age >= 3 ? 30 * DAY : force === true ? 0 : force || 12 * HOUR;
     return this.cached(`${kind}:${sgg}:${ym}`, ttl, async () => {
       const path = kind === 'sale' ? 'RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev' : 'RTMSDataSvcAptRent/getRTMSDataSvcAptRent';
       const num = s => +String(s || '').replace(/,/g, '') || 0;
