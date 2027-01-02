@@ -69,10 +69,14 @@ const Sync = {
       }
       setJ('dead', dead);
       for (const k of ['checks', 'course']) { const best = remote.filter(r => Array.isArray(r[k]?.v) && r[k].at > +LS.get(k + 'At')).sort((a, b) => b[k].at - a[k].at)[0]; if (best) { LS.set(k, JSON.stringify(best[k].v.map(String))); LS.set(k + 'At', best[k].at); jobs.push(0); } }
+      // 관심단지는 단지마다 나중에 누른 쪽을, 주간 비교 기준은 더 새로 시작한 주를 쓴다
+      const fv = favs(), f0 = JSON.stringify(fv); remote.forEach(r => Object.entries(cleanFavs(r.favs)).forEach(([id, v]) => { if (v.at > (fv[id]?.at || 0)) fv[id] = v; })); if (JSON.stringify(fv) !== f0) { LS.set('favs', JSON.stringify(fv)); jobs.push(0); }
+      const mv = Mid.notes(), m0 = JSON.stringify(mv); remote.forEach(r => Object.entries(cleanMids(r.mids)).forEach(([id, v]) => { if (v.at > (mv[id]?.at || 0)) mv[id] = v; })); if (JSON.stringify(mv) !== m0) { LS.set('mids', JSON.stringify(mv)); jobs.push(0); }
+      let wk = week(); const w0 = JSON.stringify(wk); remote.forEach(r => { const w = okWeek(r.wk); if (!w) return; if (!wk || w.at > wk.at) wk = w; else if (w.at === wk.at) wk = { ...wk, keys: { ...w.keys, ...wk.keys } }; }); if (wk && JSON.stringify(wk) !== w0) { LS.set('wk', JSON.stringify(wk)); jobs.push(0); }
       let gotKey = false; remote.forEach(r => { if (r.own || LS.get('shareKeys') !== '1') return; ['data', 'kakao'].forEach(k => { if (r.keys?.[k] && typeof r.keys[k] === 'string' && !LS.get(k)) { LS.set(k, r.keys[k]); gotKey = true; } }); });
       const live = new Set([...S.notes.values(), ...S.pins.values()].flatMap(x => x.photos || []));
       gone.filter(i => !live.has(i)).forEach(i => jobs.push(this.del0.call(DB, 'photos', i)));
-      const snap = { app: 'imjang', v: 1, notes: {}, pins: {}, dead, checks: { at: +LS.get('checksAt') || 0, v: LSJ('checks', null) }, course: { at: +LS.get('courseAt') || 0, v: LSJ('course', []) }, ...(LS.get('shareKeys') === '1' && { keys: { data: LS.get('data'), kakao: LS.get('kakao') } }) };
+      const snap = { app: 'imjang', v: 1, notes: {}, pins: {}, dead, checks: { at: +LS.get('checksAt') || 0, v: LSJ('checks', null) }, course: { at: +LS.get('courseAt') || 0, v: LSJ('course', []) }, favs: fv, mids: mv, ...(wk && { wk }), ...(LS.get('shareKeys') === '1' && { keys: { data: LS.get('data'), kakao: LS.get('kakao') } }) };
       for (const [store, map] of [['notes', S.notes], ['pins', S.pins]]) map.forEach((v, id) => { if (v.sgg === 'demo') return; v.at ||= 1; if (!v.seen?.includes(v.at)) { v.seen = [...(v.seen || []), v.at].slice(-200); jobs.push(this.put0.call(DB, store, id, structuredClone(v))); } snap[store][id] = structuredClone(v); });
       await Promise.all(jobs);
 
@@ -90,7 +94,8 @@ const Sync = {
       for (const [i, f] of cloud) if (!used.has(i) && Date.now() - Date.parse(f.createdTime) > 30 * DAY) await this.api('/drive/v3/files/' + f.id, { method: 'DELETE' });
 
       LS.set('syncAt', Date.now());
-      if (jobs.length || got) { render(); renderPins(); if (S.side) renderSide(); if (S.sel && S.tab === 'note' && !$('#tab').contains(document.activeElement)) renderDetail(); }
+      if (jobs.length || got) { render(); renderPins(); Mid.draw(); if (S.side && !$('#side').contains(document.activeElement)) renderSide(); if (S.sel && S.tab === 'note' && !$('#tab').contains(document.activeElement)) renderDetail(); }
+      showWeek();
       if (gotKey) { toast('API 키를 받아왔습니다. 다시 엽니다'); setTimeout(() => location.reload(), 1200); } else if (!quiet) toast('컴퓨터와 휴대폰 기록을 맞췄습니다');
     } catch (e) { err = e; this.dirty = true; if (!quiet || e.auth) toast(e.message, 6000); console.warn('sync', e); }
     this.busy = false; this.msg = err ? err.message : ''; this.label();
@@ -109,7 +114,7 @@ const Sync = {
   },
   open() {
     const L = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`, at = +LS.get('syncAt'); if (this.id) this.ready().catch(() => {});
-    const b = modal(`<h2>컴퓨터·휴대폰 기록 맞추기</h2><p>임장노트, 사진, 지도 핀, 코스, 체크리스트 항목을 <b>내 구글 드라이브</b>의 숨김 공간에 저장해 두 기기에서 같이 봅니다. 두 기기에서 <b>같은 구글 계정</b>으로 연결하세요. 이 앱은 드라이브의 다른 파일을 볼 수 없습니다.</p>
+    const b = modal(`<h2>컴퓨터·휴대폰 기록 맞추기</h2><p>임장노트, 사진, 지도 핀, 관심단지, 중학교 성취 평균, 코스, 체크리스트 항목을 <b>내 구글 드라이브</b>의 숨김 공간에 저장해 두 기기에서 같이 봅니다. 두 기기에서 <b>같은 구글 계정</b>으로 연결하세요. 이 앱은 드라이브의 다른 파일을 볼 수 없습니다.</p>
     ${GOOGLE_CLIENT_ID ? '' : `<div class="note"><label for="gcid">구글 클라이언트 ID</label><input id="gcid" class="wide" autocomplete="off" spellcheck="false" placeholder="숫자-영문.apps.googleusercontent.com" value="${esc(LS.get('gcid'))}"><p class="mute">${L('https://console.cloud.google.com/auth/clients', '구글 클라우드')}에서 [웹 애플리케이션] 클라이언트를 만들고, 승인된 자바스크립트 원본에 <b>${esc(location.origin)}</b> 을 넣으세요.</p></div>`}
     <p><label><input type="checkbox" id="shareKeys" ${LS.get('shareKeys') === '1' ? 'checked' : ''}> API 키도 내 드라이브로 함께 맞추기 <span class="mute">(휴대폰에 키를 다시 넣지 않아도 됩니다. 두 기기 모두 켜세요)</span></label></p>
     ${at ? `<p class="mute">마지막 동기화 ${new Date(at).toLocaleString('ko')}${this.msg ? '<br>' + esc(this.msg) : ''}</p>` : ''}
@@ -139,6 +144,8 @@ function cleanNote(id, v) {
   n.score = Object.fromEntries(Object.entries(n.score || {}).map(([a, b]) => [a, Math.min(5, Math.max(0, Math.round(+b) || 0))])); return n;
 }
 const cleanPin = (id, v) => v && Number.isFinite(v.lat) && Number.isFinite(v.lng) ? { ...v, text: String(v.text ?? ''), date: String(v.date ?? ''), photos: okIds(v.photos), at: +v.at || 0, seen: nums(v.seen) } : null;
+
+const cleanFavs = o => Object.fromEntries(Object.entries(o && typeof o === 'object' && !Array.isArray(o) ? o : {}).filter(([, v]) => v && typeof v === 'object').map(([id, v]) => [id, { name: String(v.name ?? ''), sgg: String(v.sgg ?? ''), umd: String(v.umd ?? ''), on: v.on ? 1 : 0, at: +v.at || 0 }]));
 
 // 기록을 저장하거나 지울 때마다 동기화에 알린다
 DB.put = function (s, k, v) { if (s === 'pins') v.at = Date.now(); if (s === 'notes' || s === 'pins') Sync.touch(); return Sync.put0.call(this, s, k, v); };

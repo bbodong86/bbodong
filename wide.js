@@ -93,21 +93,21 @@ async function needRegion(code) { if (S.loaded.has(code)) return; S.want.unshift
 
 // 단지를 열면 그 시군구의 저장된 거래에서 선택한 기간 전체를 채운다
 async function hydrate(c) {
-  const n = +$('#period').value; if (!S.codes || c.fullN === n) return;
+  const n = period(); if (S.demo || c.fullN === n) return;
   const sales = [], rents = []; let bad = '';
   c.loading = true; if (S.tab === 'sise') renderDetail();
   await pool(months(n).flatMap((m, i) => [['sale', m, i], ['rent', m, i]]), 6, async ([k, m, i]) => {
     if (S.sel !== c) return;
     try { (k === 'sale' ? sales : rents).push((await API.month(k, c.sgg, m, i)).filter(r => r.d === c.umd && r.j === c.jibun)); } catch (e) { bad = e.message; }
   });
-  if (S.sel !== c || n !== +$('#period').value) { if (S.sel !== c) c.loading = false; return; }
+  if (S.sel !== c || n !== period()) { if (S.sel !== c) c.loading = false; return; }
   c.loading = false;
   const g = group(c.sgg, sales.flat(), rents.flat()).find(x => x.id === c.id);
   if (bad) toast('이 단지의 일부 거래를 받지 못했습니다. ' + bad, 6000); else c.fullN = n;
   if (g) c.full = Object.assign(Object.create(c), { sales: g.sales, rents: g.rents });
   if (['sise', 'deal'].includes(S.tab)) renderDetail();
 }
-const fullOf = c => S.codes && c.full || c;
+const fullOf = c => c.full || c;
 
 /* 세대수는 확대해서 보고 있는 단지부터 채운다 */
 let kaptQ = [], kaptOn = 0, kaptBad = 0;
@@ -189,7 +189,7 @@ const Live = {
       const left = {}; was.forEach(k => left[k] = (left[k] || 0) + 1);
       n.sales.forEach(r => { const k = key(r); if (left[k]) left[k]--; else if (!r.c) add++; });
       c.sales = n.sales; c.rents = n.rents; c.fullN = 0; cache.delete(c); moved = true;
-      if (c === S.sel && ['sise', 'deal'].includes(S.tab)) { if (S.codes) hydrate(c); else renderDetail(); }
+      if (c === S.sel && ['sise', 'deal'].includes(S.tab)) hydrate(c);
     }
     // 처음 거래가 나온 단지
     let born = [...fresh.values()].filter(c => !have.has(c.id)); if (S.codes) born = slimRegion(born);

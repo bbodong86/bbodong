@@ -1,6 +1,6 @@
-// 추가 기능: 임장 기록 목록·코스·보고서, 새 거래 알림, 동네 시세, 분양·입주
+// 추가 기능: 임장 기록 목록·코스·보고서, 동네 시세, 분양·입주
 const LSJ = (k, d) => { try { return JSON.parse(LS.get(k)) ?? d; } catch (e) { return d; } };
-const setJ = (k, v) => { try { LS.set(k, JSON.stringify(v)); if (k === 'checks' || k === 'course') { LS.set(k + 'At', Date.now()); Sync.touch(); } } catch (e) { toast('브라우저 저장공간이 부족합니다', 6000); } };
+const setJ = (k, v) => { try { LS.set(k, JSON.stringify(v)); if (k === 'checks' || k === 'course') { LS.set(k + 'At', Date.now()); Sync.touch(); } else if (k === 'favs' || k === 'mids' || k === 'wk') Sync.touch(); } catch (e) { toast('브라우저 저장공간이 부족합니다', 6000); } };
 const STAGES = ['관심', '임장 예정', '임장 완료', '매수 검토', '제외'];
 const checks = () => { const a = LSJ('checks', null); return Array.isArray(a) && a.length ? a.map(String) : CHECK; };
 const okUrl = u => /^https?:\/\//.test(u || '') ? u : '';
@@ -42,7 +42,7 @@ async function notePos(n) {
 async function jump(id, sgg, tab) {
   let c = S.list.find(x => x.id === id);
   if (!c && sgg !== 'demo' && API.key) { await goRegion(sgg, false); c = S.list.find(x => x.id === id); }
-  if (c) { S.tab = tab; openApt(c, true); } else toast('불러온 기간에 이 단지의 거래가 없습니다. 기간을 늘려 보세요');
+  if (c) { S.tab = tab; openApt(c, true); } else toast('최근 1년 안에 이 단지의 거래가 없습니다');
 }
 
 /* ---------- 임장 보고서 ---------- */
@@ -116,41 +116,6 @@ async function loadGpx(f) {
   const get = t => [...x.getElementsByTagName(t)].map(p => [parseFloat(p.getAttribute('lat')), parseFloat(p.getAttribute('lon'))]).filter(p => isFinite(p[0]) && isFinite(p[1]));
   let p = get('trkpt'); if (p.length < 2) p = get('rtept'); if (p.length < 2) return toast('경로가 들어 있는 GPX 파일이 아닙니다');
   lastPath = p; shapes.push(M.shape('line', p, '#e0202b'), M.overlay(...p.at(-1), tipEl(`${f.name} · ${kmt(len(p))}`), 20)); M.go(...p[p.length >> 1], 14);
-}
-
-/* ---------- 새 거래 알림 ---------- */
-// 노트를 쓴 단지의 최근 4개월 매매를 지난번 확인 때와 비교한다
-let newsBusy = false;
-async function checkNews(force) {
-  if (!API.key || newsBusy) return;
-  const watch = [...S.notes.values()].filter(n => n.sgg !== 'demo' && n.stage !== '제외');
-  if (!watch.length) { if (force) toast('임장노트를 쓴 단지가 없습니다'); return; }
-  newsBusy = true;
-  const seen = LSJ('seen', {}), news = LSJ('news', []); let add = 0, bad = 0;
-  try {
-    for (const sgg of new Set(watch.map(n => n.sgg))) {
-      let rows; try { rows = (await Promise.all(months(4).map((m, i) => API.month('sale', sgg, m, i, force)))).flat(); } catch (e) { bad++; continue; }
-      const by = new Map(group(sgg, rows, []).map(c => [c.id, c]));
-      for (const n of watch.filter(x => x.sgg === sgg)) {
-        const sales = by.get(n.id)?.sales || [], key = r => [r.t, r.a, r.f, r.p, r.c].join('|'), old = seen[n.id];
-        if (old) sales.filter(r => !old.includes(key(r))).forEach(r => { news.push({ id: n.id, sgg, name: n.name, umd: n.umd, t: r.t, a: r.a, f: r.f, p: r.p, c: r.c, at: Date.now(), nw: 1 }); add++; });
-        seen[n.id] = sales.map(key);
-      }
-    }
-    setJ('seen', seen); setJ('news', news.slice(-200)); LS.set('newsAt', Date.now());
-  } finally { newsBusy = false; }
-  newsBadge(); if (S.side === 'news') renderSide();
-  if (add) toast(`관심 단지에 새 거래 소식이 ${add}건 있습니다`, 5000);
-  else if (force) toast(bad ? '일부 지역의 거래를 받지 못했습니다. 잠시 뒤 다시 시도하세요' : '새로 올라온 거래가 없습니다');
-}
-function newsBadge() { const n = LSJ('news', []).filter(x => x.nw).length, b = $('#rail [data-side=news]'); if (!b) return; $('i', b)?.remove(); if (n) b.insertAdjacentHTML('beforeend', `<i>${n}</i>`); }
-function sideNews(el, head) {
-  const all = LSJ('news', []), rows = [...all].reverse(), at = +LS.get('newsAt');
-  el.innerHTML = head('관심 단지 새 거래') + `<p class="mute">임장노트를 쓴 단지("제외" 빼고)에 새로 신고되거나 해제된 매매입니다. 앱에서 지역 시세를 불러올 때 확인하며, 처음 확인한 뒤 올라온 것부터 쌓입니다.${at ? '<br>마지막 확인 ' + new Date(at).toLocaleString('ko') : ''}</p><div class="row"><button class="pri" data-go>지금 확인</button>${rows.length ? '<button data-clr>목록 비우기</button>' : ''}</div><br>` + (rows.length ? `<table><tbody>${rows.map((r, i) => `<tr class="go" data-i="${i}"><td class="l"><b>${esc(r.name)}</b>${r.nw ? ' <span class="badge">새</span>' : ''}<br><small class="mute">${esc(r.umd)} · ${esc(r.t)} · ${Math.floor(r.a)}㎡ · ${esc(r.f)}층</small></td><td>${r.c ? '<s>' + won(+r.p) + '</s><br>계약 해제' : '<b>' + won(+r.p) + '</b>'}</td></tr>`).join('')}</tbody></table>` : '<p class="mute">아직 새 소식이 없습니다.</p>');
-  $('[data-go]', el).onclick = () => API.key ? checkNews(true) : toast('공공데이터 키가 필요합니다');
-  $('[data-clr]', el)?.addEventListener('click', () => { setJ('news', []); newsBadge(); renderSide(); });
-  $$('[data-i]', el).forEach(t => t.onclick = () => { const r = rows[t.dataset.i]; jump(r.id, r.sgg, 'deal'); });
-  if (all.some(x => x.nw)) { setJ('news', all.map(x => ({ ...x, nw: 0 }))); newsBadge(); }
 }
 
 /* ---------- 동네 시세 ---------- */
