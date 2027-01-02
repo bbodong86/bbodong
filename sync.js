@@ -114,7 +114,7 @@ const Sync = {
   },
   open() {
     const L = (u, t) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`, at = +LS.get('syncAt'); if (this.id) this.ready().catch(() => {});
-    const b = modal(`<h2>컴퓨터·휴대폰 기록 맞추기</h2><p>임장노트, 사진, 지도 핀, 관심단지, 중학교 성취 평균, 코스, 체크리스트 항목을 <b>내 구글 드라이브</b>의 숨김 공간에 저장해 두 기기에서 같이 봅니다. 두 기기에서 <b>같은 구글 계정</b>으로 연결하세요. 이 앱은 드라이브의 다른 파일을 볼 수 없습니다.</p>
+    const b = modal(`<h2>컴퓨터·휴대폰 기록 맞추기</h2><p>임장노트, 사진, 지도 핀, 관심단지, 중학교 학업성취도, 코스, 체크리스트 항목을 <b>내 구글 드라이브</b>의 숨김 공간에 저장해 두 기기에서 같이 봅니다. 두 기기에서 <b>같은 구글 계정</b>으로 연결하세요. 이 앱은 드라이브의 다른 파일을 볼 수 없습니다.</p>
     ${GOOGLE_CLIENT_ID ? '' : `<div class="note"><label for="gcid">구글 클라이언트 ID</label><input id="gcid" class="wide" autocomplete="off" spellcheck="false" placeholder="숫자-영문.apps.googleusercontent.com" value="${esc(LS.get('gcid'))}"><p class="mute">${L('https://console.cloud.google.com/auth/clients', '구글 클라우드')}에서 [웹 애플리케이션] 클라이언트를 만들고, 승인된 자바스크립트 원본에 <b>${esc(location.origin)}</b> 을 넣으세요.</p></div>`}
     <p><label><input type="checkbox" id="shareKeys" ${LS.get('shareKeys') === '1' ? 'checked' : ''}> API 키도 내 드라이브로 함께 맞추기 <span class="mute">(휴대폰에 키를 다시 넣지 않아도 됩니다. 두 기기 모두 켜세요)</span></label></p>
     ${at ? `<p class="mute">마지막 동기화 ${new Date(at).toLocaleString('ko')}${this.msg ? '<br>' + esc(this.msg) : ''}</p>` : ''}
